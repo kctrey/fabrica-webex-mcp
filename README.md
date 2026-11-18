@@ -31,6 +31,8 @@ confirmation) change Webex orgs you administer, plus a skill that tells the assi
 `webex_request` also accepts `file_path`, `file_field` and `form` for any other multipart upload. The audio tools
 never generate or convert audio, so they work with a WAV from any source (Windows speech, a recording, a TTS
 service). Set `WEBEX_MCP_UPLOAD_DIR` to restrict uploads to a single folder.
+It also accepts `content_type` to send a JSON body as another JSON media type, such as
+`application/json-patch+json` for `PATCH /deviceConfigurations` (PhoneOS and RoomOS device settings).
 
 The skill (`skill/webex-org/SKILL.md`) adds the workflow rules (field filtering, "describe the change and get a
 yes before any write", verify afterwards) and report recipes (org health, license utilization).

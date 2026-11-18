@@ -99,15 +99,25 @@ class WebexClient:
         query: dict | None = None, body: dict | list | None = None,
         max_items: int | None = None,
         files: dict | None = None, form: dict | None = None,
+        content_type: str | None = None,
     ) -> dict:
         """Returns {"status", "data"|"items", "pages", "truncated"}. GET follows rel="next".
 
         `files` ({field: (filename, bytes, content_type)}) and `form` send a multipart/form-data body
         instead of JSON; they are mutually exclusive with `body`.
+        `content_type` overrides the JSON body's Content-Type with another JSON media type, e.g.
+        "application/json-patch+json" for PATCH /deviceConfigurations. The body is still JSON-encoded.
         """
         method = method.upper()
         if (files or form) and body is not None:
             raise ValueError("Pass either a JSON body or file/form fields, not both.")
+        headers = None
+        if content_type:
+            if files or form:
+                raise ValueError("content_type applies to a JSON body, not to file/form uploads.")
+            if not content_type.split(";")[0].strip().lower().endswith(("/json", "+json")):
+                raise ValueError(f"content_type must be a JSON media type (…/json or …+json), got {content_type!r}.")
+            headers = {"Content-Type": content_type}
         target_org = config.managed_org_id(alias)
         if target_org and not urlsplit(path).path.lstrip("/").removeprefix("v1/").startswith("organizations"):
             # a managed org is reached through its parent's token by naming the org on every call
@@ -120,7 +130,7 @@ class WebexClient:
         pages = 0
         truncated = False
         while True:
-            r = await self._send(alias, method, url, params, body, files=files, form=form)
+            r = await self._send(alias, method, url, params, body, headers, files=files, form=form)
             pages += 1
             if r.status_code >= 400:
                 try:

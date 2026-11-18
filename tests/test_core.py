@@ -135,6 +135,41 @@ async def test_multipart_and_json_body_are_exclusive():
         await mk(lambda req: httpx.Response(204)).request("demo", "POST", "/x", body={}, files={"file": ("a", b"b", "x/y")})
 
 
+async def test_json_patch_content_type():
+    seed()
+    seen = {}
+
+    def h(req):
+        seen["ctype"] = req.headers["content-type"]
+        seen["body"] = req.content
+        return httpx.Response(200, json={"deviceId": "d1", "items": {}})
+    ops = [{"op": "replace", "path": "User.AudioVolume.BluetoothVolume/sources/configured/value", "value": 10}]
+    await mk(h).request("demo", "PATCH", "/deviceConfigurations", {"deviceId": "d1"}, ops,
+                        content_type="application/json-patch+json")
+    assert seen["ctype"] == "application/json-patch+json"
+    assert b'"op"' in seen["body"] and b"BluetoothVolume" in seen["body"]
+    await mk(h).request("demo", "PUT", "/x", body={"a": 1})
+    assert seen["ctype"] == "application/json"  # default unchanged
+    with pytest.raises(ValueError, match="JSON media type"):
+        await mk(h).request("demo", "PATCH", "/x", body=ops, content_type="text/plain")
+    with pytest.raises(ValueError, match="not to file/form"):
+        await mk(h).request("demo", "POST", "/x", form={"a": "b"}, content_type="application/json")
+
+
+async def test_webex_request_passes_content_type(monkeypatch):
+    seed(writable=True)
+    seen = {}
+
+    def h(req):
+        seen["ctype"] = req.headers["content-type"]
+        return httpx.Response(200, json={"deviceId": "d1", "items": {}})
+    monkeypatch.setattr(server, "_client", mk(h))
+    await server.webex_request("PATCH", "/deviceConfigurations", query={"deviceId": "d1"},
+                               body=[{"op": "remove", "path": "X.Y/sources/configured/value"}],
+                               content_type="application/json-patch+json", allow_write=True)
+    assert seen["ctype"] == "application/json-patch+json"
+
+
 async def test_upload_tool_guards(tmp_path):
     seed(writable=True)
     f = tmp_path / "g.wav"

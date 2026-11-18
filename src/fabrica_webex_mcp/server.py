@@ -102,6 +102,7 @@ async def webex_request(
     file_path: str | None = None,
     file_field: str = "file",
     form: dict | None = None,
+    content_type: str | None = None,
 ) -> str:
     """Call any Webex REST endpoint (https://webexapis.com/v1) as the chosen org.
 
@@ -114,6 +115,9 @@ async def webex_request(
     File upload (POST/PUT/PATCH only): pass `file_path` (a local file, max 10 MB) to send a
     multipart/form-data request, e.g. a WAV voicemail greeting. `file_field` is the form field name
     (default "file"); `form` adds extra text fields. Cannot be combined with `body`.
+
+    `content_type` sends the JSON `body` with another JSON media type, e.g.
+    "application/json-patch+json" for PATCH /deviceConfigurations (PhoneOS/RoomOS settings).
     """
     method = method.upper()
     if method not in READ | WRITE:
@@ -132,7 +136,8 @@ async def webex_request(
     results = {}
     for alias in _targets(org):
         r = await client().request(alias, method, path, query, body,
-                                   max_items=max_items if method == "GET" else None, files=files, form=form)
+                                   max_items=max_items if method == "GET" else None, files=files, form=form,
+                                   content_type=content_type)
         if "items" in r:
             r["items"] = output.select(r["items"], keep)
         elif "data" in r:
