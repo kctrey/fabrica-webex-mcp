@@ -8,3 +8,6 @@ dist/
 scopes.txt
 orgs.json
 .env
+
+# local exports (diagrams, reports) never belong in the repo
+exports/
