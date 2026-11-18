@@ -134,11 +134,19 @@ User requests about a device touch one or more of these. Name which ones before 
   error.** Each key has `value`, `source` and `sources.default`/`sources.configured` (`value`,
   `editability.isEditable`, `reason`) and `valueSpace` (enum/min/max/pattern). Check `isEditable` and `valueSpace`
   before proposing a change; `CONFIG_MANAGED_BY_DIFFERENT_AUTHORITY` means someone else owns it.
-- Changes are a JSON Patch: `webex_request(method="PATCH", path="/deviceConfigurations",
+- **Keys differ by model and firmware**, even within PhoneOS: a 9861 has `User.AudioVolume.BluetoothVolume`, a 9851
+  does not. Before planning a change on several devices, read the key on each one (a 204 means that device lacks it)
+  and tell the user which devices can't take the change, rather than assuming one model's keys apply to another.
+- Changes are a JSON Patch (verified on 9861 and 9851): `webex_request(method="PATCH", path="/deviceConfigurations",
   query={"deviceId": <webexDeviceId>}, body=[{"op":"replace","path":"<key>/sources/configured/value","value":...}],
-  content_type="application/json-patch+json", allow_write=true)`. `"op":"remove"` (no `value`) reverts a key to its
-  default. Several keys can go in one list. Without `content_type` Webex rejects the body. The response holds the
-  device's configurations: check that `value` and `source: configured` show your change.
+  content_type="application/json-patch+json", allow_write=true, max_chars=300)`. Several keys can go in one list
+  and are applied together. `content_type` is required by the API; the tool rejects non-JSON media types.
+- **The PATCH response is the device's entire configuration** (hundreds of keys), not just what changed: pass a
+  small `max_chars` and ignore the body beyond `status: 200`. Verify with a follow-up GET of only the changed keys
+  (`key=` exact or wildcard) and check each one's `value` and `source: configured`.
+- `"op":"remove"` (no `value`) reverts a key to its **factory default**, not to its previous value. Before changing
+  a key that already has `source: configured`, record that value; to undo, `replace` it back. Use `remove` only for
+  keys that were on `default` before.
 
 **3. Line key layout**
 - `GET /telephony/config/devices/{callingDeviceId}/layout` (verified on MPP and PhoneOS). `layoutMode: DEFAULT`
