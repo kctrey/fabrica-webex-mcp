@@ -23,6 +23,9 @@ def test_build_url():
     assert client.build_url("/people", {"max": 5})[0] == "https://webexapis.com/v1/people"
     assert client.build_url("/v1/people?a=1")[1] == {"a": "1"}
     assert client.build_url("https://webexapis.com/v1/people")[0].endswith("/v1/people")
+    scim = "https://webexapis.com/identity/scim/o/v2/Users/u"
+    assert client.build_url("/identity/scim/o/v2/Users/u")[0] == scim
+    assert client.build_url(scim)[0] == scim
     assert client.build_url("https://analytics.webexapis.com/v1/cdr_feed", {"max": 1}) == (
         "https://analytics.webexapis.com/v1/cdr_feed", {"max": 1})
     for bad in ["https://evil.com/v1/x", "https://webexapis.com.evil.com/v1/x", "http://webexapis.com/v1/x", "/a/../b", "/"]:

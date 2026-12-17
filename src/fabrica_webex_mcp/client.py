@@ -51,6 +51,8 @@ def build_url(path: str, query: dict | None = None) -> tuple[str, dict]:
         raise ValueError(f"Invalid path: {path!r}")
     q = dict(parse_qsl(parts.query))
     q.update({k: v for k, v in (query or {}).items() if v is not None})
+    if rel.startswith("identity/"):  # SCIM 2 (/identity/scim/{orgId}/v2/...) sits beside /v1, not under it
+        return f"https://{HOST}/{rel}", q
     return BASE + rel, q
 
 

@@ -107,7 +107,8 @@ async def webex_request(
     """Call any Webex REST endpoint (https://webexapis.com/v1) as the chosen org.
 
     path: e.g. "/people" or "/telephony/config/locations"; for CDR use the full URL
-    "https://analytics.webexapis.com/v1/cdr_feed". GET list responses follow
+    "https://analytics.webexapis.com/v1/cdr_feed"; SCIM 2 paths ("/identity/scim/{orgUUID}/v2/Users/...")
+    go to the host root, not under /v1 (SCIM lists come back under data.Resources). GET list responses follow
     pagination automatically up to max_items. `fields` is a comma list of dotted keys to keep
     per item (e.g. "id,displayName,emails"). Use org="all" for GET across every org.
     POST/PUT/PATCH/DELETE require allow_write=true AND the org to be marked writable.

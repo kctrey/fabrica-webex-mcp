@@ -33,6 +33,10 @@ never generate or convert audio, so they work with a WAV from any source (Window
 service). Set `WEBEX_MCP_UPLOAD_DIR` to restrict uploads to a single folder.
 It also accepts `content_type` to send a JSON body as another JSON media type, such as
 `application/json-patch+json` for `PATCH /deviceConfigurations` (PhoneOS and RoomOS device settings).
+SCIM 2 paths (`/identity/scim/{orgUUID}/v2/Users/...`) are sent to the `webexapis.com` root rather than under
+`/v1`. Use them for directory fields the People API can't set, such as Control Hub's "Alternate Number 1/2"
+(`phoneNumbers` type `alternate1`/`alternate2`). Reading needs `identity:people_read` and writing needs
+`identity:people_rw`. The skill has the request body and the rules.
 
 The skill (`skill/webex-org/SKILL.md`) adds the workflow rules (field filtering, "describe the change and get a
 yes before any write", verify afterwards) and report recipes (org health, license utilization).

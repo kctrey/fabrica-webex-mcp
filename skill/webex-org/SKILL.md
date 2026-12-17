@@ -30,7 +30,7 @@ Call `list_orgs` at the start of a session (and whenever the org is unclear). Ev
 - For everything else use `webex_request(method="GET", path=...)`.
   - **Always pass `fields`** (comma list, dotted paths like `owner.type`) and a sensible `max_items`; raw Webex objects are large and IDs are long base64 strings.
   - Results with `"truncated": true` mean more exist. Say so rather than presenting a partial list as complete; raise `max_items` or filter if the user needs everything.
-  - Paths are relative to `https://webexapis.com/v1`. Calling responses may wrap the list under another key (`locations`, `queues`, `phoneNumbers`); the server normalizes these to `items` and adds `"collection": "<key>"`.
+  - Paths are relative to `https://webexapis.com/v1`, except `/identity/...` (SCIM), which the server sends to the host root. Calling responses may wrap the list under another key (`locations`, `queues`, `phoneNumbers`); the server normalizes these to `items` and adds `"collection": "<key>"`.
 - Counts: use the length of `items` only if not truncated.
 
 ## Auditing or changing a Calling feature across many subjects
@@ -171,6 +171,39 @@ device, model/platform, what changed (e.g. "line 3"), verified, error. Failures 
 some disruptive (reboot, dial, standby): confirm like any write. Needs the `spark:xapi_statuses` /
 `spark:xapi_commands` scopes, which the org's login may not include; a 403 most likely means a missing scope.
 
+## Directory fields through SCIM (alternate numbers and other contact details)
+Some user directory fields, such as Control Hub's **Alternate Number 1/2**, can only be set through SCIM 2, not `/people`.
+Use `webex_request` with path `/identity/scim/{orgUUID}/v2/Users[/{userUUID}]` (verified on `kc_amalgamated`).
+- **IDs are bare UUIDs, not base64.** `orgUUID` = the UUID at the end of the base64-decoded `org_id` from
+  `list_orgs`; `userUUID` = the UUID at the end of the decoded `/people` id (`.../PEOPLE/<uuid>`).
+- **Scopes:** reading needs `identity:people_read`, writing needs `identity:people_rw` (both must be on the Integration
+  and in `scopes.txt`). A 403 usually means the scope is missing.
+- **Read one user:** `GET .../Users/{userUUID}` with `fields=phoneNumbers` (or whatever you need).
+- **Search:** `GET .../Users` with `query={"filter": "...", "attributes": "id,displayName,phoneNumbers", "count": 100}`.
+  Results come back under `data.Resources` (no `items`, no automatic paging: use `startIndex`/`count` and compare
+  `totalResults`). Put `id` in `attributes` or it is left out. Don't pass `fields` on a search. Filters that work:
+  `displayName eq "Jimmy Carr"`, `userName eq "a@b.com"`, `phoneNumbers[type eq "alternate1"]`.
+- **Phone number types** (`phoneNumbers[].type`): `work`, `work_extension`, `mobile`, `alternate1` (= Alternate
+  Number 1, verified), `alternate2` (= Alternate Number 2*). `work`/`work_extension` reflect Webex Calling
+  assignments; change those through Calling, not SCIM.
+- **Add an alternate number** (verified; appends, other numbers untouched):
+  ```json
+  PATCH /identity/scim/{orgUUID}/v2/Users/{userUUID}
+  {"schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+   "Operations": [{"op": "add", "path": "phoneNumbers",
+                   "value": [{"type": "alternate1", "value": "+16205550100"}]}]}
+  ```
+  The response is the full updated user (200). Two numbers can go in one `value` list.
+- **Never `"op": "replace"` with `"path": "phoneNumbers"`**: it replaces the whole list and deletes every number not sent.
+  To change an existing alternate, first check whether the user already has one (some do, with junk values): adding
+  a second `alternate1` is not a clean change. Use a filtered path such as
+  `"op": "replace", "path": "phoneNumbers[type eq \"alternate1\"].value", "value": "+1..."`*, or `"op": "remove"`
+  with the same filter*, and read the user back.
+- Bulk changes follow the Writing rules: show the user list with before/after alternates, one user first, verify, then
+  the rest; report a table. `/people` shows the new number too (`phoneNumbers` type `alternate1`).
+- Managed orgs*: the org is named by the UUID in the path, but the server still adds `orgId` to the query. Untested:
+  read a user first and check `meta.organizationId` before any write.
+
 ## Writing (POST/PUT/PATCH/DELETE)
 1. Describe the exact change (**org name and type**, endpoint, body, what it affects) and get the user's explicit yes in chat first. Never batch destructive changes under one yes without listing them.
 2. Call `webex_request` with `allow_write=true`. The server also refuses unless the org is marked writable (`fabrica-webex-mcp set-writable <alias> on`, run by the user). Never try to bypass this.
@@ -196,6 +229,7 @@ These are real orgs: prefer one item first, then the rest.
 | Org events | `/events` | `resource,type,created` |
 | CDR | `https://analytics.webexapis.com/v1/cdr_feed` (full URL, different host) | |
 | Me / org id | `/people/me` | `orgId,emails` |
+| SCIM user (alternate numbers etc.) | `/identity/scim/{orgUUID}/v2/Users/{userUUID}`; see Directory fields through SCIM | `phoneNumbers` |
 
 Other Calling config follows the same pattern (`/telephony/config/huntGroups`, `autoAttendants`, `virtualLines`, ...)*; check developer.webex.com if a path 404s rather than guessing repeatedly.
 

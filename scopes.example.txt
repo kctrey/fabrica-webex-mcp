@@ -31,3 +31,5 @@ identity:people_read
 # spark-admin:devices_write
 # spark-admin:telephony_config_write
 # spark:telephony_config_write
+# SCIM user edits (e.g. alternate phone numbers):
+# identity:people_rw
