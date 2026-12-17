@@ -196,9 +196,10 @@ Use `webex_request` with path `/identity/scim/{orgUUID}/v2/Users[/{userUUID}]` (
   The response is the full updated user (200). Two numbers can go in one `value` list.
 - **Never `"op": "replace"` with `"path": "phoneNumbers"`**: it replaces the whole list and deletes every number not sent.
   To change an existing alternate, first check whether the user already has one (some do, with junk values): adding
-  a second `alternate1` is not a clean change. Use a filtered path such as
-  `"op": "replace", "path": "phoneNumbers[type eq \"alternate1\"].value", "value": "+1..."`*, or `"op": "remove"`
-  with the same filter*, and read the user back.
+  a second `alternate1` is not a clean change. Replace it with two operations in one PATCH (verified; other numbers
+  untouched, also clears duplicate alternate1 entries):
+  `{"op": "remove", "path": "phoneNumbers[type eq \"alternate1\"]"}` then the `add` above. Read the user back.
+- A single-user GET ignores `attributes` and returns the whole record; use `fields` to trim it.
 - Bulk changes follow the Writing rules: show the user list with before/after alternates, one user first, verify, then
   the rest; report a table. `/people` shows the new number too (`phoneNumbers` type `alternate1`).
 - Managed orgs*: the org is named by the UUID in the path, but the server still adds `orgId` to the query. Untested:
