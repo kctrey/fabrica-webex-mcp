@@ -76,7 +76,7 @@ fabrica-webex-mcp init
 
 `init` walks you through all three steps in order (and safely skips any step you've already done):
 1. **Scopes preset:** Pick **Read-only** (recommended to start) or **Read + Write**; writes `scopes.txt` in your config folder and prints the exact scopes to tick.
-2. **Webex Integration:** Opens <https://developer.webex.com/my-apps/new/integration>, prints the Redirect URI (`http://localhost:8765/callback`, or `--port` if changed), and stores your Client ID and Client Secret in your OS keyring.
+2. **Webex Integration:** Opens <https://developer.webex.com/my-apps/new/integration>, prints the Redirect URI (`http://localhost:8765/callback`, or `--port` if changed), verifies your Redirect URI and scopes if you paste the Integration's OAuth Authorization URL, and stores your Client ID and Client Secret in your OS keyring.
 3. **First org login:** Opens a browser to sign in as an admin of your org and verifies connectivity.
 
 Verify everything anytime with:

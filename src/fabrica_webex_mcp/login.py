@@ -45,6 +45,32 @@ def init_scopes(overwrite: bool = False, include_writes: bool = False) -> tuple[
     return p, True
 
 
+def write_scopes(scopes: list[str]) -> Path:
+    """Write an explicit list of scopes to scopes.txt (excluding spark-admin:xsi, which uses --with-xsi)."""
+    p = scopes_path()
+    cleaned = list(dict.fromkeys(s.strip() for s in scopes if s.strip() and s.strip() != XSI_SCOPE))
+    header = "# Scopes synced from your Webex Integration by `fabrica-webex-mcp init`.\n"
+    p.write_text(header + "\n".join(cleaned) + ("\n" if cleaned else ""), encoding="utf-8")
+    return p
+
+
+def parse_oauth_url(raw: str) -> dict | None:
+    """Parse a Webex Integration's generated OAuth Authorization URL, or return None if raw is a bare Client ID."""
+    text = raw.strip()
+    if not text.startswith(("http://", "https://")):
+        return None
+    q = {k: v[0] for k, v in parse_qs(urlsplit(text).query).items()}
+    client_id = q.get("client_id", "").strip()
+    if not client_id:
+        raise ValueError("That URL does not include a client_id parameter.")
+    scopes = list(dict.fromkeys(q.get("scope", "").split()))
+    return {
+        "client_id": client_id,
+        "redirect_uri": q.get("redirect_uri", "").strip(),
+        "scopes": scopes,
+    }
+
+
 def load_scopes(with_xsi: bool = False) -> str:
     p = scopes_path()
     if not p.exists():

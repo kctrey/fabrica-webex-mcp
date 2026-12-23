@@ -136,9 +136,57 @@ def cmd_init(a) -> None:
             print(f"     - {scope}")
         if _ask_yes_no("   Open developer.webex.com in your browser now?", default=True):
             webbrowser.open(login.INTEGRATION_CREATE_URL)
-        client_id = _ask("   Integration Client ID: ")
-        if not client_id:
-            sys.exit("Client ID is required.")
+        print('   After saving, copy the "OAuth Authorization URL" (lets setup verify your')
+        print("   Redirect URI and scopes), or paste just the Client ID.")
+        while True:
+            raw = _ask("   OAuth Authorization URL or Client ID: ")
+            if not raw:
+                sys.exit("OAuth Authorization URL or Client ID is required.")
+            try:
+                parsed = login.parse_oauth_url(raw)
+            except ValueError as e:
+                print(f"   [WARN] {e} Please paste the full OAuth Authorization URL or just the Client ID.")
+                continue
+            if parsed is None:
+                client_id = raw
+                break
+            client_id = parsed["client_id"]
+            if parsed["redirect_uri"] == redirect:
+                print(f"   [OK]   Redirect URI verified ({redirect})")
+            else:
+                got = parsed["redirect_uri"] or "(none)"
+                print(f"   [WARN] Redirect URI mismatch: Integration has '{got}', expected '{redirect}'.")
+                print("          Update the Redirect URI on developer.webex.com and save (or pass --port to match).")
+                if _ask_yes_no("   Re-paste the updated OAuth Authorization URL now?", default=True):
+                    continue
+            actual = set(parsed["scopes"])
+            wanted = set(active)
+            missing = [s for s in active if s not in actual]
+            extra = [s for s in parsed["scopes"] if s not in wanted and s != login.XSI_SCOPE]
+            if not missing:
+                print(f"   [OK]   All {len(active)} scopes in scopes.txt are enabled on the Integration.")
+                if extra:
+                    print(f"   [NOTE] Integration also has {len(extra)} extra scope(s) not in scopes.txt: {', '.join(extra)}")
+                    if _ask_yes_no("   Add those extra scopes to scopes.txt too?", default=False):
+                        merged = [s for s in active if s != login.XSI_SCOPE] + extra
+                        login.write_scopes(merged)
+                        active = login.parse_scopes(sp.read_text(encoding="utf-8-sig"), with_xsi=a.with_xsi)
+                        print(f"   Updated {sp} ({len(active)} scopes).")
+                break
+            print(f"   [WARN] {len(missing)} scope(s) in scopes.txt are NOT ticked on your Integration (login would fail with invalid_scope):")
+            for s in missing:
+                print(f"            - {s}")
+            print("   [1] Re-paste the OAuth Authorization URL after ticking them on developer.webex.com")
+            print("   [2] Update scopes.txt to match what is ticked on your Integration")
+            print("   [3] Continue anyway")
+            action = _ask("   Choice [1]: ", "1")
+            if action == "1":
+                continue
+            if action == "2":
+                login.write_scopes(parsed["scopes"])
+                active = login.parse_scopes(sp.read_text(encoding="utf-8-sig"), with_xsi=a.with_xsi)
+                print(f"   Updated {sp} to match your Integration ({len(active)} scopes).")
+            break
         secret = getpass.getpass("   Integration Client Secret: ").strip()
         if not secret:
             sys.exit("Client Secret is required.")

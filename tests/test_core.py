@@ -640,3 +640,62 @@ def test_cli_doctor_offline_states(capsys):
     assert "refresh token expired" in capsys.readouterr().out
 
 
+def test_parse_oauth_url():
+    from fabrica_webex_mcp import login
+
+    assert login.parse_oauth_url("C12345abc") is None
+    url = (
+        "https://webexapis.com/v1/authorize?client_id=C999&response_type=code"
+        "&redirect_uri=http%3A%2F%2Flocalhost%3A8765%2Fcallback"
+        "&scope=spark-admin%3Apeople_read%20spark-admin%3Aorganizations_read%20spark-admin%3Apeople_read"
+    )
+    parsed = login.parse_oauth_url(url)
+    assert parsed == {
+        "client_id": "C999",
+        "redirect_uri": "http://localhost:8765/callback",
+        "scopes": ["spark-admin:people_read", "spark-admin:organizations_read"],
+    }
+    with pytest.raises(ValueError, match="client_id"):
+        login.parse_oauth_url("https://webexapis.com/v1/authorize?response_type=code")
+
+
+def test_cli_init_verifies_oauth_url_and_syncs_scopes(monkeypatch, capsys):
+    from types import SimpleNamespace
+    from urllib.parse import urlencode
+    from fabrica_webex_mcp import cli, login
+
+    bad_redirect_url = "https://webexapis.com/v1/authorize?" + urlencode({
+        "client_id": "C777",
+        "redirect_uri": "https://localhost:8765/callback",
+        "scope": "spark-admin:organizations_read",
+    })
+    partial_scopes_url = "https://webexapis.com/v1/authorize?" + urlencode({
+        "client_id": "C777",
+        "redirect_uri": "http://localhost:8765/callback",
+        "scope": "spark-admin:organizations_read spark-admin:people_read spark-admin:xsi",
+    })
+
+    # Preset 1 (read-only), don't open browser, paste bad redirect -> re-paste (y),
+    # paste partial scopes -> choose [2] sync scopes.txt, alias "primary"
+    answers = iter(["1", "n", bad_redirect_url, "y", partial_scopes_url, "2", "primary"])
+    monkeypatch.setattr("builtins.input", lambda _="": next(answers))
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _="": "sec-777")
+    monkeypatch.setattr(login, "run_login", lambda port, with_xsi: ("CODE", f"http://localhost:{port}/callback"))
+
+    async def fake_acquire(alias, refresh_token, code, redirect):
+        store.set_tokens(alias, store.Tokens("A1", "R1", time.time() + 3600, time.time() + 9e6))
+        return {"org_id": "o1", "name": "Acme Corp", "admin": "admin@acme.example"}
+
+    monkeypatch.setattr(cli, "_acquire", fake_acquire)
+    cli.cmd_init(SimpleNamespace(port=8765, refresh_token=False, with_xsi=False))
+
+    out = capsys.readouterr().out
+    assert "Redirect URI mismatch" in out
+    assert "[OK]   Redirect URI verified" in out
+    assert "NOT ticked on your Integration" in out
+    assert store.get_client() == ("C777", "sec-777")
+    # Synced scopes.txt keeps only ticked scopes and strips spark-admin:xsi
+    assert login.load_scopes() == "spark-admin:organizations_read spark-admin:people_read"
+
+
+
