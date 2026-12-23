@@ -1,5 +1,5 @@
-# Copy to <config folder>/scopes.txt (see README: "Where files live"), one scope per line.
-# Every scope here must also be ticked on your Integration in developer.webex.com,
+# Starter scopes list (created at <config folder>/scopes.txt by `fabrica-webex-mcp setup` or `init-scopes`).
+# One scope per line. Every scope here must also be ticked on your Integration in developer.webex.com,
 # or the login is refused. Lines starting with # are ignored.
 # This is a starting point. Add or remove scopes for what you use, then run `fabrica-webex-mcp test-org`.
 

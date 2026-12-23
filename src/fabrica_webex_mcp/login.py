@@ -1,4 +1,6 @@
 """Browser login (OAuth authorization-code flow) with a one-shot localhost listener."""
+from importlib import resources
+from pathlib import Path
 import secrets
 import threading
 import webbrowser
@@ -14,15 +16,29 @@ DEFAULT_PORT = 8765
 XSI_SCOPE = "spark-admin:xsi"
 
 
-def scopes_path():
+def scopes_path() -> Path:
     return config.home() / "scopes.txt"
+
+
+def default_scopes_template() -> str:
+    return resources.files(__package__).joinpath("scopes.example.txt").read_text(encoding="utf-8")
+
+
+def init_scopes(overwrite: bool = False) -> tuple[Path, bool]:
+    """Write the bundled starter scopes.txt into the config folder if absent (or overwrite=True)."""
+    p = scopes_path()
+    if p.exists() and not overwrite:
+        return p, False
+    p.write_text(default_scopes_template(), encoding="utf-8")
+    return p, True
 
 
 def load_scopes(with_xsi: bool = False) -> str:
     p = scopes_path()
     if not p.exists():
         raise config.ConfigError(
-            f"No scope list at {p}. Create it with one scope per line (the scopes registered on your Integration)."
+            f"No scope list at {p}. Run `fabrica-webex-mcp init-scopes` to create a starter file "
+            "(matching the scopes registered on your Integration)."
         )
     lines = [l.strip() for l in p.read_text(encoding="utf-8-sig").splitlines()]
     wanted = [l for l in lines if l and not l.startswith("#") and l != XSI_SCOPE]

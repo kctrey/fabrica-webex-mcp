@@ -483,3 +483,42 @@ async def test_managed_org_write_guard_is_its_own():
     config.save(reg)
     with pytest.raises(PermissionError, match="read-only"):
         await server.webex_request("POST", "/people", org="sub", body={}, allow_write=True)
+
+
+def test_init_scopes_and_missing_scopes_hint():
+    from fabrica_webex_mcp import login
+
+    with pytest.raises(config.ConfigError, match="init-scopes"):
+        login.load_scopes()
+
+    path, created = login.init_scopes()
+    assert created is True
+    assert path == login.scopes_path()
+    assert "spark-admin:organizations_read" in login.load_scopes()
+    assert login.XSI_SCOPE not in login.load_scopes()
+
+    path.write_text("spark-admin:people_read\n", encoding="utf-8")
+    _, created_again = login.init_scopes(overwrite=False)
+    assert created_again is False
+    assert login.load_scopes() == "spark-admin:people_read"
+
+    _, forced = login.init_scopes(overwrite=True)
+    assert forced is True
+    assert "spark-admin:organizations_read" in login.load_scopes()
+
+
+def test_cli_setup_scaffolds_scopes_without_overwriting(monkeypatch, capsys):
+    from types import SimpleNamespace
+    from fabrica_webex_mcp import cli, login
+
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _: "my-secret")
+    cli.cmd_setup(SimpleNamespace(client_id="my-client"))
+    assert store.get_client() == ("my-client", "my-secret")
+    assert login.scopes_path().is_file()
+    assert "Created starter scopes file" in capsys.readouterr().out
+
+    login.scopes_path().write_text("spark-admin:people_read\n", encoding="utf-8")
+    cli.cmd_setup(SimpleNamespace(client_id="my-client"))
+    assert login.load_scopes() == "spark-admin:people_read"
+    assert "Kept existing scopes file" in capsys.readouterr().out
+

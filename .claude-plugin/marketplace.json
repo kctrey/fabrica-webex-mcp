@@ -1,0 +1,23 @@
+{
+  "name": "fabrica-webex-mcp",
+  "description": "Local MCP server and admin skill for managing Webex organizations.",
+  "owner": {
+    "name": "Trey Hilyard",
+    "url": "https://github.com/kctrey"
+  },
+  "plugins": [
+    {
+      "name": "fabrica-webex",
+      "source": "./",
+      "description": "Query, audit, and safely update Webex organizations you administer via a local multi-org MCP server.",
+      "category": "IT & Administration",
+      "tags": [
+        "webex",
+        "cisco",
+        "calling",
+        "admin",
+        "mcp"
+      ]
+    }
+  ]
+}

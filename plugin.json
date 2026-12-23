@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fabrica-webex",
+  "version": "0.2.0",
+  "description": "Local MCP server and admin runbook to query, audit, and safely update Webex organizations you administer.",
+  "author": {
+    "name": "Trey Hilyard",
+    "url": "https://github.com/kctrey"
+  },
+  "homepage": "https://github.com/kctrey/fabrica-webex-mcp",
+  "repository": "https://github.com/kctrey/fabrica-webex-mcp",
+  "license": "MIT",
+  "keywords": [
+    "webex",
+    "cisco",
+    "webex-calling",
+    "admin",
+    "mcp",
+    "telephony"
+  ]
+}

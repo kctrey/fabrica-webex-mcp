@@ -1,4 +1,4 @@
-"""Admin CLI: fabrica-webex-mcp setup | add-org | list-orgs | test-org | remove-org | set-writable | set-default | serve"""
+"""Admin CLI: fabrica-webex-mcp setup | init-scopes | add-org | list-orgs | test-org | remove-org | set-writable | set-default | serve"""
 import argparse
 import asyncio
 import getpass
@@ -14,6 +14,19 @@ def cmd_setup(a) -> None:
     secret = getpass.getpass("Integration client secret: ")
     store.set_client(a.client_id, secret)
     print("Stored client credentials in the OS keyring (Windows Credential Manager, macOS Keychain or Secret Service).")
+    path, created = login.init_scopes(overwrite=False)
+    if created:
+        print(f"Created starter scopes file at {path}. Review it so it matches the scopes ticked on your Integration.")
+    else:
+        print(f"Kept existing scopes file at {path}.")
+
+
+def cmd_init_scopes(a) -> None:
+    path, created = login.init_scopes(overwrite=a.force)
+    if created:
+        print(f"Wrote starter scopes file to {path}.")
+    else:
+        print(f"Scopes file already exists at {path} (pass --force to overwrite).")
 
 
 async def _acquire(alias: str, refresh_token: str | None, code: str | None, redirect: str | None) -> dict:
@@ -157,7 +170,8 @@ def cmd_serve(a) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(prog="fabrica-webex-mcp")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("setup", help="store Integration client id + secret"); s.add_argument("client_id"); s.set_defaults(f=cmd_setup)
+    s = sub.add_parser("setup", help="store Integration client id + secret (and scaffold scopes.txt if missing)"); s.add_argument("client_id"); s.set_defaults(f=cmd_setup)
+    s = sub.add_parser("init-scopes", help="write starter scopes.txt into the config folder"); s.add_argument("--force", action="store_true", help="overwrite an existing scopes.txt"); s.set_defaults(f=cmd_init_scopes)
     s = sub.add_parser("add-org", help="register an org via browser login (admin of that org)")
     s.add_argument("alias"); s.add_argument("--replace", action="store_true")
     s.add_argument("--port", type=int, default=login.DEFAULT_PORT)

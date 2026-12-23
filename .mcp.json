@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "fabrica-webex": {
+      "command": "fabrica-webex-mcp",
+      "args": [
+        "serve"
+      ]
+    }
+  }
+}

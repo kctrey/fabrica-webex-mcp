@@ -1,6 +1,6 @@
 [project]
 name = "fabrica-webex-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local stdio MCP server for the Webex REST API (multi-org, Integration OAuth)"
 license = "MIT"
 requires-python = ">=3.11"
@@ -18,6 +18,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+fabrica_webex_mcp = ["scopes.example.txt"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

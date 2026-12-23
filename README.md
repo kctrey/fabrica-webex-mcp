@@ -1,9 +1,10 @@
 # fabrica-webex-mcp
 
-A local [MCP](https://modelcontextprotocol.io) server that lets an AI assistant query, report on and (with
-confirmation) change Webex orgs you administer, plus a skill that tells the assistant how to use it well.
+A local [MCP](https://modelcontextprotocol.io) server and cross-platform AI agent plugin (Antigravity, Claude Code,
+VS Code / GitHub Copilot, Cursor, OpenAI Codex, Gemini CLI, and any MCP client) that lets an AI assistant query,
+report on, and (with confirmation) change Webex orgs you administer.
 
-- Runs on your machine over stdio. No hosted service; your tokens never leave it.
+- Runs locally on your machine over stdio. No hosted service; your tokens never leave your OS keyring.
 - Multi-org: register several orgs under aliases and read across all of them (`org="all"`).
 - Read-only by default. Writes need `allow_write=true` on the call **and** the org marked writable by you.
 - Auth, token refresh, pagination and 429 retry are handled for you.
@@ -38,14 +39,18 @@ SCIM 2 paths (`/identity/scim/{orgUUID}/v2/Users/...`) are sent to the `webexapi
 (`phoneNumbers` type `alternate1`/`alternate2`). Reading needs `identity:people_read` and writing needs
 `identity:people_rw`. The skill has the request body and the rules.
 
-The skill (`skill/webex-org/SKILL.md`) adds the workflow rules (field filtering, "describe the change and get a
-yes before any write", verify afterwards) and report recipes (org health, license utilization).
+The bundled skill (`skills/webex-org/SKILL.md` + `skills/webex-org/references/`) adds the workflow rules (field
+filtering, wrong-org safety, "describe the change and get a yes before any write", verify afterwards) and report
+recipes (org health, license utilization, devices, SCIM, audio announcements).
 
 ## Requirements
 
 - Python 3.11+
 - You are an admin of each org you register. The token acts as that admin, so what works depends on your roles.
 - Your own Webex Integration (below). Integrations are per-developer; don't share one client secret between people.
+- A **local** AI client surface (Antigravity App/CLI/IDE, Claude Code, Cursor, VS Code, Codex CLI, Gemini CLI). Because
+  the server runs over local stdio, reads tokens from your OS keyring, and uses a localhost OAuth callback, it cannot
+  run inside cloud-only remote sandboxes (such as Antigravity Remote Agents or claude.ai web).
 
 ## 1. Create an Integration
 
@@ -64,23 +69,28 @@ do not have it: the Webex product team must approve it for your org. Without it,
 listed in `scopes.txt`. Only use the flag if you know Cisco has enabled Xsi for your org and your Integration
 has the scope ticked, because Webex rejects the whole login when a requested scope is not available to you.
 
-## 2. Install
+## 2. Install the CLI
 
-```
+Install `fabrica-webex-mcp` onto your `PATH` (every plugin manifest launches `fabrica-webex-mcp serve`):
+
+```bash
 pipx install git+https://github.com/kctrey/fabrica-webex-mcp
+# or with uv:
+uv tool install git+https://github.com/kctrey/fabrica-webex-mcp
 ```
 
-or from a checkout: `pip install -e .` (add `[dev]` to run the tests).
+Or from a local checkout: `pip install -e .` (add `[dev]` to run the tests).
 
 ## 3. Configure
 
-```
-fabrica-webex-mcp setup <client_id>        # prompts for the client secret; stored in the OS keyring
+```bash
+fabrica-webex-mcp setup <client_id>        # prompts for the client secret (OS keyring) and creates starter scopes.txt
 ```
 
-Create `scopes.txt` in the config folder from `scopes.example.txt` (see "Where files live").
+Review the `scopes.txt` path printed by `setup` so it matches the scopes ticked on your Integration (you can also
+regenerate it anytime with `fabrica-webex-mcp init-scopes --force`).
 
-```
+```bash
 fabrica-webex-mcp add-org myorg            # opens a browser; log in as an admin of that org
 fabrica-webex-mcp test-org myorg
 fabrica-webex-mcp list-orgs
@@ -88,13 +98,13 @@ fabrica-webex-mcp list-orgs
 
 Use a private browser window to log in to a different org. To allow writes for one org:
 
-```
+```bash
 fabrica-webex-mcp set-writable myorg on
 ```
 
-Other commands: `set-default`, `remove-org`, `add-org <alias> --replace` (re-login), `add-org --refresh-token`
-(paste a refresh token instead of a browser login), and `add-org --with-xsi` (also request the Xsi scope, for
-orgs where Cisco has enabled it; to add it to an org you already registered, run
+Other commands: `init-scopes`, `set-default`, `remove-org`, `add-org <alias> --replace` (re-login),
+`add-org --refresh-token` (paste a refresh token instead of a browser login), and `add-org --with-xsi` (also request
+the Xsi scope, for orgs where Cisco has enabled it; to add it to an org you already registered, run
 `add-org <alias> --replace --with-xsi`).
 
 ### Managed orgs (other orgs your admin token can reach)
@@ -102,10 +112,10 @@ orgs where Cisco has enabled it; to add it to an org you already registered, run
 An admin token for a partner or parent org can often read, and sometimes write, other orgs by naming them with
 `orgId`. Register those as managed orgs instead of logging in to each one:
 
-```
+```bash
 fabrica-webex-mcp discover-orgs myorg                              # orgs myorg's token can reach
-fabrica-webex-mcp add-managed-org omfs --via myorg --name "OMFS Enterprises"
-fabrica-webex-mcp set-writable omfs on                             # optional; read-only by default
+fabrica-webex-mcp add-managed-org customer_a --via myorg --name "Customer A"
+fabrica-webex-mcp set-writable customer_a on                       # optional; read-only by default
 ```
 
 A managed alias borrows its parent's login and the server adds `orgId` to every call (and to the body of
@@ -113,21 +123,49 @@ A managed alias borrows its parent's login and the server adds `orgId` to every 
 `orgId` support varies by endpoint, so verify a write on a managed org before trusting it: an endpoint that ignores
 `orgId` would act on the parent org instead.
 
-## 4. Connect your assistant
+## 4. Install the plugin in your assistant
 
-The server is the command `fabrica-webex-mcp serve` (stdio). In any MCP client that supports local stdio servers,
-add an entry like:
+This repository ships manifests for all major plugin-capable assistants so both the `fabrica-webex` MCP server and the
+`webex-org` skill install together:
 
-```json
-{ "mcpServers": { "fabrica-webex": { "command": "fabrica-webex-mcp", "args": ["serve"] } } }
-```
-
-- **Claude Code:** `claude mcp add fabrica-webex -- fabrica-webex-mcp serve`, then copy `skill/webex-org/` to
-  `~/.claude/skills/webex-org/`.
-- **Other clients (Cursor, etc.):** add the MCP entry in the client's MCP settings. The `SKILL.md` format is
-  Claude's; if your client has no skill support, paste its content into the client's rules or instructions file
-  (for example `AGENTS.md`). The write guard is enforced by the server either way, but the "ask before you
-  write" behaviour comes from those instructions.
+- **Google Antigravity (App / CLI / IDE):**
+  ```bash
+  agy plugin install https://github.com/kctrey/fabrica-webex-mcp
+  ```
+  Or in the Antigravity App: **Plugins → Discover → Install from local directory** (from a local clone). Uses
+  `.antigravity-plugin/plugin.json` and `mcp_config.json`.
+- **Claude Code:**
+  ```bash
+  claude plugin marketplace add kctrey/fabrica-webex-mcp
+  claude plugin install fabrica-webex@fabrica-webex-mcp
+  ```
+  For local development: `claude --plugin-dir /path/to/fabrica-webex-mcp`. Uses `.claude-plugin/` and `.mcp.json`.
+- **Gemini CLI:**
+  ```bash
+  gemini extensions install https://github.com/kctrey/fabrica-webex-mcp
+  ```
+  For local development: `gemini extensions link /path/to/fabrica-webex-mcp`. Uses `gemini-extension.json`.
+- **VS Code / GitHub Copilot:**
+  In chat, run `/plugin marketplace add kctrey/fabrica-webex-mcp` followed by
+  `/plugin install fabrica-webex@fabrica-webex-mcp`, or register a local checkout in `chat.pluginLocations`. Uses the
+  portable Agent Plugins 1.0.0 manifests (`plugin.json` + `mcp.json`).
+- **OpenAI Codex:**
+  ```bash
+  codex plugin marketplace add kctrey/fabrica-webex-mcp
+  codex plugin add fabrica-webex@fabrica-webex-mcp
+  ```
+  Uses `plugin.json` + `mcp.json` (and `.claude-plugin/marketplace.json`).
+- **Cursor:**
+  Clone or copy the repo into `~/.cursor/plugins/local/fabrica-webex` and reload Cursor (uses portable `plugin.json`,
+  `mcp.json`, and `skills/`).
+- **Manual / any other MCP client:**
+  Add the stdio server to your client's MCP config:
+  ```json
+  { "mcpServers": { "fabrica-webex": { "command": "fabrica-webex-mcp", "args": ["serve"] } } }
+  ```
+  Then copy `skills/webex-org/` into your client's skills folder (or paste `skills/webex-org/SKILL.md` into your
+  client's rules/instructions file such as `AGENTS.md`). The write guard is enforced by the server either way, but the
+  "confirm org and ask before you write" behaviour comes from those instructions.
 
 ## Where files live
 

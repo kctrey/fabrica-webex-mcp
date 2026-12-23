@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Fabrica Webex icon">
+  <defs>
+    <linearGradient id="bg" x1="52" y1="52" x2="460" y2="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B6E8E"/>
+      <stop offset="55%" stop-color="#0E4F78"/>
+      <stop offset="100%" stop-color="#13294B"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="140" y1="140" x2="372" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <rect x="52" y="52" width="408" height="408" rx="92" fill="url(#bg)" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="8"/>
+  <g stroke="url(#ring)" stroke-width="22" stroke-linecap="round" fill="none">
+    <line x1="256" y1="248" x2="168" y2="176"/>
+    <line x1="256" y1="248" x2="344" y2="176"/>
+    <line x1="256" y1="248" x2="256" y2="358"/>
+  </g>
+  <circle cx="168" cy="176" r="34" fill="#5EEAD4"/>
+  <circle cx="344" cy="176" r="34" fill="#38BDF8"/>
+  <circle cx="256" cy="358" r="34" fill="#A5F3FC"/>
+  <circle cx="256" cy="248" r="52" fill="#FFFFFF"/>
+  <circle cx="256" cy="248" r="24" fill="#0E4F78"/>
+</svg>

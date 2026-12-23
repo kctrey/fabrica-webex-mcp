@@ -1,0 +1,35 @@
+# Starter scopes list (created at <config folder>/scopes.txt by `fabrica-webex-mcp setup` or `init-scopes`).
+# One scope per line. Every scope here must also be ticked on your Integration in developer.webex.com,
+# or the login is refused. Lines starting with # are ignored.
+# This is a starting point. Add or remove scopes for what you use, then run `fabrica-webex-mcp test-org`.
+
+# --- Read-only reporting (enough for the health snapshot, license report, queues, numbers) ---
+spark-admin:organizations_read
+spark-admin:licenses_read
+spark-admin:people_read
+spark-admin:workspaces_read
+spark-admin:workspace_locations_read
+spark-admin:locations_read
+spark-admin:devices_read
+spark-admin:telephony_config_read
+spark:telephony_config_read
+spark-admin:roles_read
+spark-admin:calling_cdr_read
+analytics:read_all
+audit:events_read
+identity:people_read
+
+# --- User registrations (Xsi-Actions) ---
+# Do not list spark-admin:xsi here. Most orgs do not have it (Cisco must enable it), and the login only
+# requests it when you run `fabrica-webex-mcp add-org <alias> --with-xsi`. Only the user_registrations tool
+# needs it. If your org has it, tick it on your Integration and use that flag.
+
+# --- Writes: add only if you will mark an org writable (`fabrica-webex-mcp set-writable <alias> on`) ---
+# spark-admin:people_write
+# spark-admin:workspaces_write
+# spark-admin:locations_write
+# spark-admin:devices_write
+# spark-admin:telephony_config_write
+# spark:telephony_config_write
+# SCIM user edits (e.g. alternate phone numbers):
+# identity:people_rw
