@@ -2,15 +2,20 @@
 name: webex-org
 description: >-
   Query, report on, and (with confirmation) change Webex organizations you administer
-  through the Fabrica Webex MCP server. Use for anything about Webex people, licenses,
-  workspaces, devices, Calling (locations, queues, numbers, features, announcements, CDR),
-  SCIM directory fields, audit events, SIP registrations, or org health reports; also when
-  the user mentions a specific Webex org alias.
+  through the Fabrica Webex MCP server, or help set up and troubleshoot Webex org
+  connections. Use for anything about Webex people, licenses, workspaces, devices, Calling
+  (locations, queues, numbers, features, announcements, CDR), SCIM directory fields, audit
+  events, SIP registrations, org health reports, or setting up the Fabrica Webex plugin;
+  also when the user mentions a specific Webex org alias.
 ---
 
 # Webex org management
 
-Use the `fabrica-webex` MCP tools (`list_orgs`, `webex_request`, `people_with_licenses`, `workspace_inventory`, `license_assignment_by_location`, `calling_feature_audit`, `calling_feature_bulk_update`, `user_registrations`, `inspect_audio`, `list_announcements`, `upload_announcement`, `assign_announcement`, `delete_announcement`, `set_voicemail_greeting`, `list_announcement_slots`). Auth, token refresh, pagination, and 429 retry are handled by the server; never ask the user for tokens.
+Use the `fabrica-webex` MCP tools (`list_orgs`, `webex_request`, `people_with_licenses`, `workspace_inventory`, `license_assignment_by_location`, `calling_feature_audit`, `calling_feature_bulk_update`, `user_registrations`, `inspect_audio`, `list_announcements`, `upload_announcement`, `assign_announcement`, `delete_announcement`, `set_voicemail_greeting`, `list_announcement_slots`). Auth, token refresh, pagination, and 429 retry are handled by the server; never ask the user for tokens or client secrets in chat.
+
+## First-time setup & troubleshooting
+- If the `fabrica-webex` MCP tools are **not available** in this session, or `list_orgs` returns `"orgs": []`, or the user asks how to connect/troubleshoot a Webex org: read [references/setup.md](references/setup.md) and walk them through running `fabrica-webex-mcp init` (or `fabrica-webex-mcp doctor`) in their local terminal.
+- Never ask the user to paste their Webex Client Secret or tokens into chat; credentials always go into their OS keyring via the local CLI.
 
 ## Orgs
 Call `list_orgs` at the start of a session (and whenever the org is unclear). Every tool takes `org` (an alias); omitted means the default org. `org="all"` runs a **read** across every org and groups results by alias. Each org has a `type`:

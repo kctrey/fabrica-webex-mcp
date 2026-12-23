@@ -1,13 +1,29 @@
-"""Admin CLI: fabrica-webex-mcp setup | init-scopes | add-org | list-orgs | test-org | remove-org | set-writable | set-default | serve"""
+"""Admin CLI: fabrica-webex-mcp init | doctor | setup | init-scopes | add-org | list-orgs | test-org | remove-org | set-writable | set-default | serve"""
 import argparse
 import asyncio
 import getpass
+from importlib import metadata
 import sys
+import time
+import webbrowser
 
 import httpx
 
 from . import auth, config, login, store
 from .client import WebexClient
+
+
+def _ask(prompt: str, default: str = "") -> str:
+    val = input(prompt).strip()
+    return val if val else default
+
+
+def _ask_yes_no(prompt: str, default: bool = True) -> bool:
+    hint = "[Y/n]" if default else "[y/N]"
+    ans = input(f"{prompt} {hint}: ").strip().lower()
+    if not ans:
+        return default
+    return ans in ("y", "yes")
 
 
 def cmd_setup(a) -> None:
@@ -22,9 +38,10 @@ def cmd_setup(a) -> None:
 
 
 def cmd_init_scopes(a) -> None:
-    path, created = login.init_scopes(overwrite=a.force)
+    path, created = login.init_scopes(overwrite=a.force, include_writes=a.with_writes)
     if created:
-        print(f"Wrote starter scopes file to {path}.")
+        preset = "read + write" if a.with_writes else "read-only"
+        print(f"Wrote starter ({preset}) scopes file to {path}.")
     else:
         print(f"Scopes file already exists at {path} (pass --force to overwrite).")
 
@@ -46,36 +63,177 @@ async def _acquire(alias: str, refresh_token: str | None, code: str | None, redi
     return {"org_id": me.get("orgId"), "name": name, "admin": me.get("emails", ["?"])[0]}
 
 
-def cmd_add_org(a) -> None:
+def _register_org(alias: str, *, port: int, replace: bool, refresh_token: bool, with_xsi: bool) -> dict:
     reg = config.load()
-    if a.alias in reg["orgs"] and not a.replace:
-        sys.exit(f"Org '{a.alias}' already exists. Use --replace to overwrite its tokens.")
-    if reg["orgs"].get(a.alias, {}).get("via"):
-        sys.exit(f"'{a.alias}' is a managed org; remove it first to register it with its own login.")
+    if alias in reg["orgs"] and not replace:
+        sys.exit(f"Org '{alias}' already exists. Use --replace to overwrite its tokens.")
+    if reg["orgs"].get(alias, {}).get("via"):
+        sys.exit(f"'{alias}' is a managed org; remove it first to register it with its own login.")
     if not store.get_client():
-        sys.exit("Run `fabrica-webex-mcp setup <client_id>` first.")
-    code = redirect = refresh_token = None
-    if a.refresh_token:
-        refresh_token = getpass.getpass(f"Refresh token for '{a.alias}': ").strip()
+        sys.exit("Run `fabrica-webex-mcp init` (or `setup <client_id>`) first.")
+    code = redirect = rtok = None
+    if refresh_token:
+        rtok = getpass.getpass(f"Refresh token for '{alias}': ").strip()
     else:
-        code, redirect = login.run_login(a.port, a.with_xsi)
-    old = store.get_tokens(a.alias)
+        code, redirect = login.run_login(port, with_xsi)
+    old = store.get_tokens(alias)
     try:
-        org = asyncio.run(_acquire(a.alias, refresh_token, code, redirect))
+        org = asyncio.run(_acquire(alias, rtok, code, redirect))
     except Exception as e:
         # don't leave half-saved tokens behind from a failed attempt
-        store.set_tokens(a.alias, old) if old else store.delete_tokens(a.alias)
+        store.set_tokens(alias, old) if old else store.delete_tokens(alias)
         sys.exit(f"Validation failed: {e}")
-    if org["org_id"] in {o.get("org_id") for k, o in reg["orgs"].items() if k != a.alias}:
+    if org["org_id"] in {o.get("org_id") for k, o in reg["orgs"].items() if k != alias}:
         print("Warning: another alias already points at this org.")
-    reg["orgs"][a.alias] = {
+    reg["orgs"][alias] = {
         "org_id": org["org_id"], "name": org["name"], "admin": org["admin"],
-        "writable": reg["orgs"].get(a.alias, {}).get("writable", False),
+        "writable": reg["orgs"].get(alias, {}).get("writable", False),
     }
-    reg["default"] = reg.get("default") or a.alias
+    reg["default"] = reg.get("default") or alias
     config.save(reg)
-    print(f"Added '{a.alias}': {org['name']} ({org['org_id']}) as {org['admin']}. Read-only; "
-          f"enable writes with `fabrica-webex-mcp set-writable {a.alias} on`.")
+    print(f"Added '{alias}': {org['name']} ({org['org_id']}) as {org['admin']}. Read-only; "
+          f"enable writes with `fabrica-webex-mcp set-writable {alias} on`.")
+    return org
+
+
+def cmd_add_org(a) -> None:
+    _register_org(a.alias, port=a.port, replace=a.replace, refresh_token=a.refresh_token, with_xsi=a.with_xsi)
+
+
+def cmd_init(a) -> None:
+    """Guided interactive setup: scopes.txt -> Webex Integration credentials -> first org login."""
+    print("Fabrica Webex MCP guided setup")
+    print(f"Config folder: {config.home()} (secrets are stored locally in your OS keyring)\n")
+
+    # Step 1: scopes.txt
+    sp = login.scopes_path()
+    if sp.exists():
+        active = login.parse_scopes(sp.read_text(encoding="utf-8-sig"), with_xsi=a.with_xsi)
+        print(f"1. Scopes: keeping existing {sp} ({len(active)} scopes).")
+    else:
+        print("1. Choose a starter scope preset for scopes.txt:")
+        print("   [1] Read-only (recommended to start: audits, health snapshots, license reports)")
+        print("   [2] Read + Write (adds write scopes; orgs still stay read-only until you enable writes)")
+        choice = _ask("Preset [1]: ", "1")
+        include_writes = choice == "2"
+        sp, _ = login.init_scopes(overwrite=False, include_writes=include_writes)
+        active = login.parse_scopes(sp.read_text(encoding="utf-8-sig"), with_xsi=a.with_xsi)
+        print(f"   Created {sp} ({len(active)} scopes).")
+
+    # Step 2: Integration credentials
+    has_client = bool(store.get_client())
+    configure_client = not has_client
+    if has_client:
+        print("\n2. Webex Integration credentials: already stored in the OS keyring.")
+        configure_client = _ask_yes_no("   Replace stored Integration credentials?", default=False)
+    if configure_client:
+        redirect = f"http://localhost:{a.port}/callback"
+        print("\n2. Create (or open) your Webex Integration:")
+        print(f"   URL:          {login.INTEGRATION_CREATE_URL}")
+        print(f"   Redirect URI: {redirect}")
+        print("   Tick these exact scopes on your Integration (matching scopes.txt):")
+        for scope in active:
+            print(f"     - {scope}")
+        if _ask_yes_no("   Open developer.webex.com in your browser now?", default=True):
+            webbrowser.open(login.INTEGRATION_CREATE_URL)
+        client_id = _ask("   Integration Client ID: ")
+        if not client_id:
+            sys.exit("Client ID is required.")
+        secret = getpass.getpass("   Integration Client Secret: ").strip()
+        if not secret:
+            sys.exit("Client Secret is required.")
+        store.set_client(client_id, secret)
+        print("   Stored Integration credentials in the OS keyring.")
+
+    # Step 3: Register an org
+    reg = config.load()
+    add_now = True
+    if reg["orgs"]:
+        print(f"\n3. Registered orgs: {', '.join(sorted(reg['orgs']))}")
+        add_now = _ask_yes_no("   Register another Webex org now?", default=False)
+    else:
+        print("\n3. Register your first Webex org (opens a browser login as an admin of that org):")
+    if add_now:
+        default_alias = "primary" if not reg["orgs"] else ""
+        prompt = f"   Short alias for this org [{default_alias}]: " if default_alias else "   Short alias for this org: "
+        alias = _ask(prompt, default_alias)
+        if not alias:
+            sys.exit("Org alias is required.")
+        _register_org(alias, port=a.port, replace=False, refresh_token=a.refresh_token, with_xsi=a.with_xsi)
+
+    print("\nSetup complete! Run `fabrica-webex-mcp doctor` anytime to verify your configuration.")
+
+
+def cmd_doctor(a) -> None:
+    """Check local CLI configuration, keyring credentials, scopes.txt, and org token health."""
+    try:
+        ver = metadata.version("fabrica-webex-mcp")
+    except metadata.PackageNotFoundError:
+        ver = "dev"
+    print(f"fabrica-webex-mcp {ver}")
+    print(f"Config folder: {config.home()}")
+
+    ok = True
+    if store.get_client():
+        print("[OK]   Integration client credentials found in OS keyring")
+    else:
+        print("[FAIL] Integration client credentials missing -> run `fabrica-webex-mcp init`")
+        ok = False
+
+    sp = login.scopes_path()
+    if sp.exists():
+        scopes = login.parse_scopes(sp.read_text(encoding="utf-8-sig"))
+        if scopes:
+            print(f"[OK]   Scopes file: {sp} ({len(scopes)} scopes)")
+        else:
+            print(f"[FAIL] Scopes file has no active scopes: {sp} -> run `fabrica-webex-mcp init-scopes --force`")
+            ok = False
+    else:
+        print(f"[FAIL] Scopes file missing: {sp} -> run `fabrica-webex-mcp init` (or `init-scopes`)")
+        ok = False
+
+    reg = config.load()
+    if not reg["orgs"]:
+        print("[FAIL] No Webex orgs registered -> run `fabrica-webex-mcp init` (or `add-org <alias>`)")
+        ok = False
+    else:
+        now = time.time()
+
+        async def _probe(alias: str) -> str:
+            async with httpx.AsyncClient(timeout=30) as http:
+                r = await WebexClient(http).request(alias, "GET", f"/organizations/{config.get_org(alias)['org_id']}")
+                return r["data"].get("displayName", "?")
+
+        for alias, o in sorted(reg["orgs"].items()):
+            via = o.get("via")
+            tok_alias = via or alias
+            t = store.get_tokens(tok_alias)
+            role = f"managed via {via}" if via else ("primary" if alias == reg.get("default") else "secondary")
+            mode = "writable" if o.get("writable", False) else "read-only"
+            if not t:
+                print(f"[FAIL] Org '{alias}' ({role}, {mode}): missing tokens -> run `fabrica-webex-mcp add-org {tok_alias} --replace`")
+                ok = False
+                continue
+            days = round((t.refresh_expires_at - now) / 86400, 1) if t.refresh_expires_at else None
+            expiry_note = f", refresh expires in {days}d" if days is not None else ""
+            if days is not None and days <= 0:
+                print(f"[FAIL] Org '{alias}' ({role}, {mode}): refresh token expired -> run `fabrica-webex-mcp add-org {tok_alias} --replace`")
+                ok = False
+                continue
+            if a.offline:
+                level = "[WARN]" if days is not None and days < 14 else "[OK]  "
+                print(f"{level} Org '{alias}' ({role}, {mode}): tokens present{expiry_note} (offline check)")
+            else:
+                try:
+                    name = asyncio.run(_probe(alias))
+                    level = "[WARN]" if days is not None and days < 14 else "[OK]  "
+                    print(f"{level} Org '{alias}' ({role}, {mode}) -> {name}{expiry_note}")
+                except Exception as e:
+                    print(f"[FAIL] Org '{alias}' ({role}, {mode}): API check failed ({e})")
+                    ok = False
+
+    if not ok:
+        sys.exit(1)
 
 
 def cmd_list_orgs(a) -> None:
@@ -170,8 +328,20 @@ def cmd_serve(a) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(prog="fabrica-webex-mcp")
     sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("init", help="guided interactive setup (scopes, Integration credentials, first org)")
+    s.add_argument("--port", type=int, default=login.DEFAULT_PORT)
+    s.add_argument("--refresh-token", action="store_true", help="paste a refresh token instead of logging in")
+    s.add_argument("--with-xsi", action="store_true",
+                   help="also request spark-admin:xsi (only if Cisco enabled it for your org)")
+    s.set_defaults(f=cmd_init)
+    s = sub.add_parser("doctor", help="check credentials, scopes.txt, and org token health")
+    s.add_argument("--offline", action="store_true", help="skip live Webex API probes")
+    s.set_defaults(f=cmd_doctor)
     s = sub.add_parser("setup", help="store Integration client id + secret (and scaffold scopes.txt if missing)"); s.add_argument("client_id"); s.set_defaults(f=cmd_setup)
-    s = sub.add_parser("init-scopes", help="write starter scopes.txt into the config folder"); s.add_argument("--force", action="store_true", help="overwrite an existing scopes.txt"); s.set_defaults(f=cmd_init_scopes)
+    s = sub.add_parser("init-scopes", help="write starter scopes.txt into the config folder")
+    s.add_argument("--force", action="store_true", help="overwrite an existing scopes.txt")
+    s.add_argument("--with-writes", action="store_true", help="uncomment write scopes in the starter template")
+    s.set_defaults(f=cmd_init_scopes)
     s = sub.add_parser("add-org", help="register an org via browser login (admin of that org)")
     s.add_argument("alias"); s.add_argument("--replace", action="store_true")
     s.add_argument("--port", type=int, default=login.DEFAULT_PORT)

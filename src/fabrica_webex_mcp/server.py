@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 from mcp.server.fastmcp import FastMCP
 
-from . import announcements, calling_features, config, license_report, output, store, xsi
+from . import announcements, calling_features, config, license_report, login, output, store, xsi
 from .client import WebexClient
 
 mcp = FastMCP("fabrica-webex")
@@ -28,7 +28,7 @@ def _targets(org: str | None) -> list[str]:
     if org == "all":
         aliases = config.all_aliases()
         if not aliases:
-            raise config.ConfigError("No orgs registered. Run `fabrica-webex-mcp add-org`.")
+            raise config.ConfigError("No orgs registered. Run `fabrica-webex-mcp init` (or `add-org`).")
         return aliases
     return [config.resolve(org)]
 
@@ -85,7 +85,24 @@ def list_orgs() -> str:
             "has_tokens": bool(t),
             "refresh_token_days_left": round((t.refresh_expires_at - now) / 86400, 1) if t and t.refresh_expires_at else None,
         })
-    return output.dumps({"orgs": rows})
+    out: dict = {"orgs": rows}
+    if not rows:
+        has_client = bool(store.get_client())
+        sp = login.scopes_path()
+        has_scopes = sp.exists()
+        if not has_client:
+            next_step = "Run `fabrica-webex-mcp init` in a local terminal to set up your Webex Integration and register your first org."
+        elif not has_scopes:
+            next_step = "Run `fabrica-webex-mcp init` (or `fabrica-webex-mcp init-scopes` then `add-org <alias>`) in a local terminal."
+        else:
+            next_step = "Run `fabrica-webex-mcp add-org <alias>` (or `fabrica-webex-mcp init`) in a local terminal to register your first org."
+        out["setup"] = {
+            "client_configured": has_client,
+            "scopes_file": str(sp),
+            "scopes_exists": has_scopes,
+            "next_step": next_step,
+        }
+    return output.dumps(out)
 
 
 @mcp.tool()

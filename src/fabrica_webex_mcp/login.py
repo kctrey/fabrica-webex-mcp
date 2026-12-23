@@ -1,6 +1,7 @@
 """Browser login (OAuth authorization-code flow) with a one-shot localhost listener."""
 from importlib import resources
 from pathlib import Path
+import re
 import secrets
 import threading
 import webbrowser
@@ -10,26 +11,37 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from . import config, store
 
 AUTH_URL = "https://webexapis.com/v1/authorize"
+INTEGRATION_CREATE_URL = "https://developer.webex.com/my-apps/new/integration"
 DEFAULT_PORT = 8765
 # Hidden behind a Cisco-controlled toggle and unavailable to most orgs: Webex rejects the whole login if the
 # Integration requests a scope the org has not been approved for, so it is only requested on --with-xsi.
 XSI_SCOPE = "spark-admin:xsi"
+_COMMENTED_SCOPE_RE = re.compile(r"^# ((?:spark-admin|spark|identity|analytics|audit):[a-z0-9_]+)$", re.MULTILINE)
 
 
 def scopes_path() -> Path:
     return config.home() / "scopes.txt"
 
 
-def default_scopes_template() -> str:
-    return resources.files(__package__).joinpath("scopes.example.txt").read_text(encoding="utf-8")
+def default_scopes_template(include_writes: bool = False) -> str:
+    tpl = resources.files(__package__).joinpath("scopes.example.txt").read_text(encoding="utf-8")
+    if include_writes:
+        tpl = _COMMENTED_SCOPE_RE.sub(r"\1", tpl)
+    return tpl
 
 
-def init_scopes(overwrite: bool = False) -> tuple[Path, bool]:
+def parse_scopes(text: str, with_xsi: bool = False) -> list[str]:
+    lines = [l.strip() for l in text.splitlines()]
+    wanted = [l for l in lines if l and not l.startswith("#") and l != XSI_SCOPE]
+    return list(dict.fromkeys(wanted + ([XSI_SCOPE] if with_xsi else [])))
+
+
+def init_scopes(overwrite: bool = False, include_writes: bool = False) -> tuple[Path, bool]:
     """Write the bundled starter scopes.txt into the config folder if absent (or overwrite=True)."""
     p = scopes_path()
     if p.exists() and not overwrite:
         return p, False
-    p.write_text(default_scopes_template(), encoding="utf-8")
+    p.write_text(default_scopes_template(include_writes=include_writes), encoding="utf-8")
     return p, True
 
 
@@ -37,12 +49,10 @@ def load_scopes(with_xsi: bool = False) -> str:
     p = scopes_path()
     if not p.exists():
         raise config.ConfigError(
-            f"No scope list at {p}. Run `fabrica-webex-mcp init-scopes` to create a starter file "
-            "(matching the scopes registered on your Integration)."
+            f"No scope list at {p}. Run `fabrica-webex-mcp init` (or `fabrica-webex-mcp init-scopes`) "
+            "to create a starter file matching the scopes registered on your Integration."
         )
-    lines = [l.strip() for l in p.read_text(encoding="utf-8-sig").splitlines()]
-    wanted = [l for l in lines if l and not l.startswith("#") and l != XSI_SCOPE]
-    return " ".join(dict.fromkeys(wanted + ([XSI_SCOPE] if with_xsi else [])))
+    return " ".join(parse_scopes(p.read_text(encoding="utf-8-sig"), with_xsi=with_xsi))
 
 
 def authorize_url(client_id: str, redirect_uri: str, scope: str, state: str) -> str:
@@ -87,8 +97,15 @@ def wait_for_code(port: int, state: str, timeout: float = 300) -> str:
         srv.server_close()
     if "code" not in result:
         why = result.get("error_description") or result.get("error") or "no callback received"
-        hint = (f" A requested scope was rejected. If you used --with-xsi, {XSI_SCOPE} needs Cisco approval for "
-                f"your org; re-run add-org without it." if result.get("error") == "invalid_scope" else "")
+        if result.get("error") == "invalid_scope":
+            hint = (
+                f" A requested scope was rejected. Check that every uncommented scope in {scopes_path()} "
+                f"is ticked on your Integration at https://developer.webex.com/my-apps. "
+                f"If you used --with-xsi, {XSI_SCOPE} also needs Cisco approval for your org; "
+                f"re-run add-org without it."
+            )
+        else:
+            hint = ""
         raise TimeoutError(f"Login failed or timed out: {why}.{hint}")
     return result["code"]
 

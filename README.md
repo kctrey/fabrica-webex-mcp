@@ -47,29 +47,14 @@ recipes (org health, license utilization, devices, SCIM, audio announcements).
 
 - Python 3.11+
 - You are an admin of each org you register. The token acts as that admin, so what works depends on your roles.
-- Your own Webex Integration (below). Integrations are per-developer; don't share one client secret between people.
+- Your own Webex Integration (takes ~2 minutes during `fabrica-webex-mcp init`). Because Webex Integrations use a
+  confidential client secret, running locally with your own org-approved Integration means **no third-party hosted
+  service ever sees your admin tokens or org data**.
 - A **local** AI client surface (Antigravity App/CLI/IDE, Claude Code, Cursor, VS Code, Codex CLI, Gemini CLI). Because
   the server runs over local stdio, reads tokens from your OS keyring, and uses a localhost OAuth callback, it cannot
   run inside cloud-only remote sandboxes (such as Antigravity Remote Agents or claude.ai web).
 
-## 1. Create an Integration
-
-1. Sign in at <https://developer.webex.com/my-apps> and create an **Integration**.
-2. Redirect URI: `http://localhost:8765/callback` (or another port; then pass `--port` to `add-org`).
-3. Tick the scopes you plan to use (see `scopes.example.txt`). Anything in your `scopes.txt` must also be
-   ticked here, or the login is refused.
-4. Copy the Client ID and Client Secret.
-
-Some scopes need roles beyond full admin (for example Compliance Officer for compliance scopes). If your
-Integration asks for admin scopes, your org may require approving it in Control Hub.
-
-**`spark-admin:xsi` is optional and off by default.** It is gated by a Cisco-controlled toggle, and most orgs
-do not have it: the Webex product team must approve it for your org. Without it, every tool works except
-`user_registrations`. The login never requests it unless you pass `--with-xsi` to `add-org`, even if it is
-listed in `scopes.txt`. Only use the flag if you know Cisco has enabled Xsi for your org and your Integration
-has the scope ticked, because Webex rejects the whole login when a requested scope is not available to you.
-
-## 2. Install the CLI
+## 1. Install the CLI
 
 Install `fabrica-webex-mcp` onto your `PATH` (every plugin manifest launches `fabrica-webex-mcp serve`):
 
@@ -81,31 +66,51 @@ uv tool install git+https://github.com/kctrey/fabrica-webex-mcp
 
 Or from a local checkout: `pip install -e .` (add `[dev]` to run the tests).
 
-## 3. Configure
+## 2. Guided setup (`init`)
+
+Run the interactive wizard once in your terminal:
 
 ```bash
-fabrica-webex-mcp setup <client_id>        # prompts for the client secret (OS keyring) and creates starter scopes.txt
+fabrica-webex-mcp init
 ```
 
-Review the `scopes.txt` path printed by `setup` so it matches the scopes ticked on your Integration (you can also
-regenerate it anytime with `fabrica-webex-mcp init-scopes --force`).
+`init` walks you through all three steps in order (and safely skips any step you've already done):
+1. **Scopes preset:** Pick **Read-only** (recommended to start) or **Read + Write**; writes `scopes.txt` in your config folder and prints the exact scopes to tick.
+2. **Webex Integration:** Opens <https://developer.webex.com/my-apps/new/integration>, prints the Redirect URI (`http://localhost:8765/callback`, or `--port` if changed), and stores your Client ID and Client Secret in your OS keyring.
+3. **First org login:** Opens a browser to sign in as an admin of your org and verifies connectivity.
+
+Verify everything anytime with:
 
 ```bash
-fabrica-webex-mcp add-org myorg            # opens a browser; log in as an admin of that org
-fabrica-webex-mcp test-org myorg
-fabrica-webex-mcp list-orgs
+fabrica-webex-mcp doctor
 ```
 
-Use a private browser window to log in to a different org. To allow writes for one org:
+<details>
+<summary>Manual / individual CLI commands &amp; optional scopes</summary>
 
-```bash
-fabrica-webex-mcp set-writable myorg on
-```
+- **Manual step-by-step setup** (equivalent to `init`):
+  ```bash
+  fabrica-webex-mcp setup <client_id>        # stores client secret in OS keyring & creates starter scopes.txt
+  fabrica-webex-mcp init-scopes --with-writes --force   # optional: uncomment write scopes in scopes.txt
+  fabrica-webex-mcp add-org myorg            # opens a browser; log in as an admin of that org
+  fabrica-webex-mcp test-org myorg
+  fabrica-webex-mcp list-orgs
+  ```
+- **Permissions &amp; approvals:** Some scopes need roles beyond full admin (for example Compliance Officer for compliance
+  scopes). If your Integration asks for admin scopes, your org may require approving it in Control Hub. Every
+  uncommented scope in `scopes.txt` must be ticked on your Integration, or Webex refuses the login (`invalid_scope`).
+- **`spark-admin:xsi` is optional and off by default.** It is gated by a Cisco-controlled toggle, and most orgs do not
+  have it: the Webex product team must approve it for your org. Without it, every tool works except
+  `user_registrations`. The login never requests it unless you pass `--with-xsi` to `init` or `add-org`, even if it is
+  listed in `scopes.txt`. Only use the flag if you know Cisco has enabled Xsi for your org and your Integration has the
+  scope ticked, because Webex rejects the whole login when a requested scope is not available to you.
+- **Additional orgs &amp; writes:** Use a private browser window to log in to a different org with `add-org <alias>`.
+  Orgs start read-only; enable writes per org with `fabrica-webex-mcp set-writable myorg on`.
+- **Other commands:** `doctor --offline`, `set-default`, `remove-org`, `add-org <alias> --replace` (re-login),
+  `add-org --refresh-token` (paste a refresh token instead of a browser login), and
+  `add-org <alias> --replace --with-xsi`.
 
-Other commands: `init-scopes`, `set-default`, `remove-org`, `add-org <alias> --replace` (re-login),
-`add-org --refresh-token` (paste a refresh token instead of a browser login), and `add-org --with-xsi` (also request
-the Xsi scope, for orgs where Cisco has enabled it; to add it to an org you already registered, run
-`add-org <alias> --replace --with-xsi`).
+</details>
 
 ### Managed orgs (other orgs your admin token can reach)
 
@@ -123,7 +128,7 @@ A managed alias borrows its parent's login and the server adds `orgId` to every 
 `orgId` support varies by endpoint, so verify a write on a managed org before trusting it: an endpoint that ignores
 `orgId` would act on the parent org instead.
 
-## 4. Install the plugin in your assistant
+## 3. Install the plugin in your assistant
 
 This repository ships manifests for all major plugin-capable assistants so both the `fabrica-webex` MCP server and the
 `webex-org` skill install together:

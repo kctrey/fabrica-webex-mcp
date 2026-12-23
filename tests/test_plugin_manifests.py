@@ -147,6 +147,7 @@ def test_skill_layout_frontmatter_and_references():
     # All relative reference links in SKILL.md must exist
     refs = set(re.findall(r"\((references/[^)]+\.md)\)", text))
     assert refs == {
+        "references/setup.md",
         "references/devices.md",
         "references/scim.md",
         "references/audio-announcements.md",

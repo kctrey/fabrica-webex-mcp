@@ -522,3 +522,121 @@ def test_cli_setup_scaffolds_scopes_without_overwriting(monkeypatch, capsys):
     assert login.load_scopes() == "spark-admin:people_read"
     assert "Kept existing scopes file" in capsys.readouterr().out
 
+
+def test_init_scopes_with_writes_and_invalid_scope_names_file():
+    import threading, urllib.request
+    from fabrica_webex_mcp import login
+
+    path, created = login.init_scopes(include_writes=True)
+    assert created is True
+    scopes = login.load_scopes().split()
+    assert "spark-admin:people_write" in scopes
+    assert "identity:people_rw" in scopes
+    assert login.XSI_SCOPE not in scopes
+
+    out = {}
+
+    def run():
+        try:
+            login.wait_for_code(8793, "good", timeout=5)
+        except TimeoutError as e:
+            out["msg"] = str(e)
+
+    t = threading.Thread(target=run)
+    t.start()
+    time.sleep(0.5)
+    urllib.request.urlopen("http://127.0.0.1:8793/callback?error=invalid_scope&state=good")
+    t.join()
+    assert "scopes.txt" in out["msg"] and "--with-xsi" in out["msg"]
+
+
+def test_list_orgs_setup_guidance_when_empty():
+    import json
+    from fabrica_webex_mcp import login
+
+    r1 = json.loads(server.list_orgs())
+    assert r1["orgs"] == []
+    assert r1["setup"]["client_configured"] is False
+    assert r1["setup"]["scopes_exists"] is False
+    assert "fabrica-webex-mcp init" in r1["setup"]["next_step"]
+
+    store.set_client("cid", "secret")
+    r2 = json.loads(server.list_orgs())
+    assert r2["setup"]["client_configured"] is True
+    assert r2["setup"]["scopes_exists"] is False
+
+    login.init_scopes()
+    r3 = json.loads(server.list_orgs())
+    assert r3["setup"]["client_configured"] is True
+    assert r3["setup"]["scopes_exists"] is True
+    assert "add-org" in r3["setup"]["next_step"]
+
+    seed()
+    r4 = json.loads(server.list_orgs())
+    assert len(r4["orgs"]) == 1
+    assert "setup" not in r4
+
+
+def test_cli_init_wizard_fresh_and_idempotent(monkeypatch, capsys):
+    from types import SimpleNamespace
+    from fabrica_webex_mcp import cli, login
+
+    answers = iter(["2", "n", "cid-123", "myorg"])
+    monkeypatch.setattr("builtins.input", lambda _="": next(answers))
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _="": "sec-456")
+    monkeypatch.setattr(cli.webbrowser, "open", lambda url: True)
+    monkeypatch.setattr(login, "run_login", lambda port, with_xsi: ("CODE", f"http://localhost:{port}/callback"))
+
+    async def fake_acquire(alias, refresh_token, code, redirect):
+        store.set_tokens(alias, store.Tokens("A1", "R1", time.time() + 3600, time.time() + 9e6))
+        return {"org_id": "o1", "name": "Acme Corp", "admin": "admin@acme.example"}
+
+    monkeypatch.setattr(cli, "_acquire", fake_acquire)
+    cli.cmd_init(SimpleNamespace(port=8765, refresh_token=False, with_xsi=False))
+
+    out = capsys.readouterr().out
+    assert "Setup complete!" in out
+    assert store.get_client() == ("cid-123", "sec-456")
+    assert "spark-admin:people_write" in login.load_scopes()
+    assert config.load()["default"] == "myorg"
+    assert config.load()["orgs"]["myorg"]["name"] == "Acme Corp"
+
+    # Re-running init when already configured skips replacing client and adding another org by default
+    re_answers = iter(["n", "n"])
+    monkeypatch.setattr("builtins.input", lambda _="": next(re_answers))
+    cli.cmd_init(SimpleNamespace(port=8765, refresh_token=False, with_xsi=False))
+    re_out = capsys.readouterr().out
+    assert "keeping existing" in re_out
+    assert "already stored" in re_out
+
+
+def test_cli_doctor_offline_states(capsys):
+    from types import SimpleNamespace
+    from fabrica_webex_mcp import cli, login
+
+    with pytest.raises(SystemExit) as exc:
+        cli.cmd_doctor(SimpleNamespace(offline=True))
+    assert exc.value.code == 1
+    out = capsys.readouterr().out
+    assert "[FAIL]" in out and "fabrica-webex-mcp init" in out
+
+    seed()
+    login.init_scopes()
+    cli.cmd_doctor(SimpleNamespace(offline=True))
+    ok_out = capsys.readouterr().out
+    assert "[FAIL]" not in ok_out and "[OK]" in ok_out and "offline check" in ok_out
+
+    # Expiring soon (<14 days) warns but still passes
+    store.set_tokens("demo", store.Tokens("A1", "R1", time.time() + 3600, time.time() + 5 * 86400))
+    cli.cmd_doctor(SimpleNamespace(offline=True))
+    warn_out = capsys.readouterr().out
+    assert "[WARN]" in warn_out and "[FAIL]" not in warn_out
+
+    # Expired refresh token fails
+    store.set_tokens("demo", store.Tokens("A1", "R1", time.time() + 3600, time.time() - 60))
+    with pytest.raises(SystemExit) as exc2:
+        cli.cmd_doctor(SimpleNamespace(offline=True))
+    assert exc2.value.code == 1
+    assert "refresh token expired" in capsys.readouterr().out
+
+
